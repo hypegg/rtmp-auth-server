@@ -1,0 +1,64 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  key       String    @unique
+  keyHash   String // Hash da chave para segurança
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  expiresAt DateTime? // Opcional: data de expiração da chave
+
+  // Campos para auditoria e segurança
+  lastLoginAt   DateTime?
+  loginAttempts Int       @default(0)
+  lockedUntil   DateTime?
+
+  // Metadados opcionais
+  description String?
+  metadata    String? // JSON string para dados adicionais
+
+  // Relacionamentos
+  streamSessions StreamSession[]
+
+  @@map("users")
+}
+
+model AuthLog {
+  id        String   @id @default(cuid())
+  userName  String?
+  userKey   String?
+  ipAddress String?
+  userAgent String?
+  success   Boolean
+  reason    String?
+  timestamp DateTime @default(now())
+
+  @@map("auth_logs")
+}
+
+model StreamSession {
+  id         String    @id @default(cuid())
+  userId     String?
+  streamName String
+  startedAt  DateTime  @default(now())
+  endedAt    DateTime?
+  isActive   Boolean   @default(true)
+
+  // Relacionamento opcional com usuário
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("stream_sessions")
+}
