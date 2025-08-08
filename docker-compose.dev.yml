@@ -1,0 +1,275 @@
+# ============================================================================
+# Docker Compose - Ambiente de Desenvolvimento
+# ============================================================================
+# Configuração otimizada para desenvolvimento com hot reload e debug
+
+version: '3.8'
+
+services:
+  # ==========================================================================
+  # RTMP Auth Server - Desenvolvimento
+  # ==========================================================================
+  rtmp-auth-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+      args:
+        - NODE_VERSION=22-alpine
+        - APP_VERSION=dev
+    image: rtmp-auth-server:dev
+    container_name: rtmp-auth-dev
+    restart: unless-stopped
+    ports:
+      - "8080:8080"   # API HTTP
+      - "9229:9229"   # Debug Node.js
+    
+    environment:
+      # Configurações básicas de desenvolvimento
+      - NODE_ENV=development
+      - DATABASE_URL=file:/app/data/dev.db
+      - PORT=8080
+      - LOG_LEVEL=debug
+      - LOG_FILE=/app/logs/app.log
+      
+      # Segurança (menos restritiva para dev)
+      - BCRYPT_ROUNDS=10
+      - JWT_SECRET=dev_secret_key_not_for_production
+      - JWT_EXPIRES_IN=7d
+      
+      # Rate Limiting (mais permissivo)
+      - RATE_LIMIT_WINDOW_MS=60000
+      - RATE_LIMIT_MAX_REQUESTS=1000
+      - AUTH_RATE_LIMIT_WINDOW_MS=60000
+      - AUTH_RATE_LIMIT_MAX_REQUESTS=50
+      
+      # Configurações de Stream (mais frequente)
+      - MAX_STREAM_DURATION_HOURS=1
+      - CLEANUP_INTERVAL_MINUTES=5
+      
+      # Debug e desenvolvimento
+      - NODE_OPTIONS=--inspect=0.0.0.0:9229 --max-old-space-size=512
+      - NPM_CONFIG_UPDATE_NOTIFIER=false
+      - CHOKIDAR_USEPOLLING=true
+    
+    volumes:
+      # Código fonte para hot reload
+      - ./src:/app/src:cached
+      - ./prisma:/app/prisma:cached
+      - ./package.json:/app/package.json:ro
+      - ./tsconfig.json:/app/tsconfig.json:ro
+      
+      # Dados persistentes
+      - rtmp_data_dev:/app/data
+      - rtmp_logs_dev:/app/logs
+      
+      # Cache do Node.js
+      - node_modules_cache:/app/node_modules
+    
+    networks:
+      - rtmp-dev-network
+    
+    # Health check para desenvolvimento
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 2
+      start_period: 30s
+    
+    # Recursos limitados para desenvolvimento
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
+        reservations:
+          memory: 256M
+          cpus: '0.25'
+    
+    # Labels para desenvolvimento
+    labels:
+      - "com.rtmp.service=auth-server"
+      - "com.rtmp.environment=development"
+      - "com.rtmp.version=dev"
+      - "com.rtmp.debug=enabled"
+
+  # ==========================================================================
+  # Nginx RTMP Server - Desenvolvimento
+  # ==========================================================================
+  nginx-dev:
+    image: tiangolo/nginx-rtmp:latest
+    container_name: nginx-rtmp-dev
+    restart: unless-stopped
+    ports:
+      - "80:80"      # Interface web
+      - "1935:1935"  # RTMP
+    
+    environment:
+      - NGINX_WORKER_PROCESSES=1
+      - NGINX_WORKER_CONNECTIONS=512
+    
+    volumes:
+      - ./nginx/nginx.dev.conf:/etc/nginx/nginx.conf:ro
+      - nginx_logs_dev:/var/log/nginx
+    
+    networks:
+      - rtmp-dev-network
+    
+    depends_on:
+      rtmp-auth-dev:
+        condition: service_healthy
+    
+    # Health check simples para desenvolvimento
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/stat"]
+      interval: 60s
+      timeout: 10s
+      retries: 2
+    
+    # Recursos mínimos para desenvolvimento
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: '0.25'
+    
+    labels:
+      - "com.rtmp.service=nginx-rtmp"
+      - "com.rtmp.environment=development"
+
+  # ==========================================================================
+  # Adminer - Interface de Banco de Dados (Desenvolvimento)
+  # ==========================================================================
+  adminer:
+    image: adminer:latest
+    container_name: adminer-dev
+    restart: unless-stopped
+    ports:
+      - "8081:8080"
+    
+    environment:
+      - ADMINER_DEFAULT_SERVER=sqlite
+      - ADMINER_DESIGN=pepa-linha
+    
+    volumes:
+      - rtmp_data_dev:/var/www/html/data:ro
+    
+    networks:
+      - rtmp-dev-network
+    
+    labels:
+      - "com.rtmp.service=adminer"
+      - "com.rtmp.environment=development"
+      - "com.rtmp.description=Database administration interface"
+
+  # ==========================================================================
+  # Mailhog - Servidor de Email para Testes (Desenvolvimento)
+  # ==========================================================================
+  mailhog:
+    image: mailhog/mailhog:latest
+    container_name: mailhog-dev
+    restart: unless-stopped
+    ports:
+      - "1025:1025"  # SMTP
+      - "8025:8025"  # Web UI
+    
+    networks:
+      - rtmp-dev-network
+    
+    labels:
+      - "com.rtmp.service=mailhog"
+      - "com.rtmp.environment=development"
+      - "com.rtmp.description=Email testing server"
+
+# ============================================================================
+# Volumes para Desenvolvimento
+# ============================================================================
+volumes:
+  # Dados da aplicação (desenvolvimento)
+  rtmp_data_dev:
+    driver: local
+    labels:
+      - "com.rtmp.volume=data"
+      - "com.rtmp.environment=development"
+      - "com.rtmp.description=Application database and data files"
+  
+  # Logs da aplicação (desenvolvimento)
+  rtmp_logs_dev:
+    driver: local
+    labels:
+      - "com.rtmp.volume=logs"
+      - "com.rtmp.environment=development"
+      - "com.rtmp.description=Application log files"
+  
+  # Logs do Nginx (desenvolvimento)
+  nginx_logs_dev:
+    driver: local
+    labels:
+      - "com.rtmp.volume=nginx-logs"
+      - "com.rtmp.environment=development"
+      - "com.rtmp.description=Nginx access and error logs"
+  
+  # Cache do Node.js modules
+  node_modules_cache:
+    driver: local
+    labels:
+      - "com.rtmp.volume=node-modules"
+      - "com.rtmp.environment=development"
+      - "com.rtmp.description=Node.js modules cache for faster builds"
+
+# ============================================================================
+# Rede para Desenvolvimento
+# ============================================================================
+networks:
+  rtmp-dev-network:
+    driver: bridge
+    name: rtmp-dev-network
+    labels:
+      - "com.rtmp.network=development"
+      - "com.rtmp.description=Development network for RTMP services"
+    ipam:
+      config:
+        - subnet: 172.21.0.0/16
+
+# ============================================================================
+# Instruções de Uso - Desenvolvimento
+# ============================================================================
+
+# INICIAR DESENVOLVIMENTO:
+# docker compose -f docker-compose.dev.yml up -d
+
+# APENAS O SERVIDOR DE AUTH:
+# docker compose -f docker-compose.dev.yml up -d rtmp-auth-dev
+
+# COM TODOS OS SERVIÇOS DE DESENVOLVIMENTO:
+# docker compose -f docker-compose.dev.yml up -d rtmp-auth-dev nginx-dev adminer mailhog
+
+# LOGS EM TEMPO REAL:
+# docker compose -f docker-compose.dev.yml logs -f rtmp-auth-dev
+
+# ACESSAR CONTAINER PARA DEBUG:
+# docker compose -f docker-compose.dev.yml exec rtmp-auth-dev sh
+
+# EXECUTAR COMANDOS CLI:
+# docker compose -f docker-compose.dev.yml exec rtmp-auth-dev npm run cli -- --help
+# docker compose -f docker-compose.dev.yml exec rtmp-auth-dev npm run cli create testuser
+
+# REINICIAR SERVIÇOS:
+# docker compose -f docker-compose.dev.yml restart rtmp-auth-dev
+
+# REBUILD E RESTART:
+# docker compose -f docker-compose.dev.yml up -d --build --force-recreate
+
+# PARAR DESENVOLVIMENTO:
+# docker compose -f docker-compose.dev.yml down
+
+# LIMPAR TUDO (CUIDADO - REMOVE DADOS):
+# docker compose -f docker-compose.dev.yml down -v
+
+# ACESSOS:
+# - API: http://localhost:8080
+# - Debug: chrome://inspect (localhost:9229)
+# - Adminer: http://localhost:8081
+# - Mailhog: http://localhost:8025
+# - Nginx Stats: http://localhost/stat

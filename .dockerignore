@@ -1,0 +1,173 @@
+# ============================================================================
+# .dockerignore - Otimizado para RTMP Auth Server
+# ============================================================================
+# Este arquivo define quais arquivos e diretórios devem ser excluídos
+# do contexto de build do Docker para melhorar performance e segurança
+
+# ============================================================================
+# Arquivos de desenvolvimento e configuração local
+# ============================================================================
+.env.local
+.env.development
+.env.test
+*.local
+
+# ============================================================================
+# Dependências e cache
+# ============================================================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.npm/
+.yarn/
+package-lock.json
+yarn.lock
+
+# ============================================================================
+# Arquivos de build e temporários
+# ============================================================================
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+.cache/
+.temp/
+tmp/
+
+# ============================================================================
+# Logs e dados de desenvolvimento
+# ============================================================================
+logs/
+*.log
+data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# ============================================================================
+# Arquivos de sistema e editores
+# ============================================================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Arquivos do Windows
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# ============================================================================
+# IDEs e editores
+# ============================================================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+*.sublime-*
+
+# ============================================================================
+# Controle de versão
+# ============================================================================
+.git/
+.gitignore
+.gitattributes
+.gitmodules
+.svn/
+.hg/
+
+# ============================================================================
+# Testes e cobertura
+# ============================================================================
+coverage/
+.nyc_output/
+.coverage
+*.lcov
+jest.config.*
+
+# ============================================================================
+# Docker e CI/CD
+# ============================================================================
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+.github/
+.gitlab-ci.yml
+.travis.yml
+.circleci/
+Jenkinsfile
+
+# ============================================================================
+# Documentação e README (manter apenas essenciais)
+# ============================================================================
+README.md
+CHANGELOG.md
+CONTRIBUTING.md
+LICENSE
+*.md
+docs/
+
+# ============================================================================
+# Arquivos de configuração de desenvolvimento
+# ============================================================================
+.eslintrc*
+.prettierrc*
+.editorconfig
+tsconfig.json
+jest.config.js
+babel.config.js
+webpack.config.js
+rollup.config.js
+vite.config.js
+
+# ============================================================================
+# Arquivos de segurança e chaves
+# ============================================================================
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+secrets/
+certs/
+.secrets/
+
+# ============================================================================
+# Arquivos específicos do projeto
+# ============================================================================
+# Adicione aqui arquivos específicos do seu projeto que não devem
+# ser incluídos no contexto de build
+
+nginx.conf
+testar_autenticacao.ps1
+# Exemplos:
+# config/local.json
+# scripts/dev-*
+# tools/
+
+# ============================================================================
+# Exceções (arquivos que DEVEM ser incluídos)
+# ============================================================================
+# Use ! para incluir arquivos que normalmente seriam ignorados
+# Exemplo:
+# !important-config.json
+
+# Manter arquivos essenciais para o build
+!package.json
+!package-lock.json
+!tsconfig.json
+!prisma/
+!src/
+!docker-entrypoint.sh

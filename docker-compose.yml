@@ -1,0 +1,214 @@
+# ============================================================================
+# Docker Compose - RTMP Authentication Server
+# ============================================================================
+# Configuração otimizada para produção com nginx, monitoramento e segurança
+
+version: "3.8"
+
+services:
+  # ==========================================================================
+  # Serviço Principal - RTMP Auth Server
+  # ==========================================================================
+  rtmp-auth:
+    image: rtmp-auth-server:latest
+    container_name: rtmp-auth-prod
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Configurações básicas
+      - NODE_ENV=production
+      - DATABASE_URL=file:/app/data/prod.db
+      - PORT=8080
+      - LOG_LEVEL=info
+      - LOG_FILE=/app/logs/app.log
+
+      # Segurança
+      - BCRYPT_ROUNDS=12
+      - JWT_SECRET=${JWT_SECRET:-change_this_secret_in_production}
+      - JWT_EXPIRES_IN=24h
+
+      # Rate Limiting
+      - RATE_LIMIT_WINDOW_MS=900000
+      - RATE_LIMIT_MAX_REQUESTS=100
+      - AUTH_RATE_LIMIT_WINDOW_MS=900000
+      - AUTH_RATE_LIMIT_MAX_REQUESTS=5
+
+      # Configurações de Stream
+      - MAX_STREAM_DURATION_HOURS=24
+      - CLEANUP_INTERVAL_MINUTES=30
+
+      # Otimizações Node.js
+      - NODE_OPTIONS=--max-old-space-size=512
+      - UV_THREADPOOL_SIZE=4
+    volumes:
+      - rtmp_data:/app/data
+      - rtmp_logs:/app/logs
+    networks:
+      - rtmp-network
+
+    depends_on:
+      nginx:
+        condition: service_started
+
+    # Health check otimizado
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:8080/health",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+    # Limites de recursos para produção
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+        reservations:
+          memory: 128M
+          cpus: "0.5"
+      restart_policy:
+        condition: unless-stopped
+        delay: 5s
+        max_attempts: 3
+        window: 120s
+
+  # ==========================================================================
+  # Nginx RTMP Server
+  # ==========================================================================
+  nginx:
+    image: tiangolo/nginx-rtmp:latest
+    container_name: nginx-rtmp-prod
+    profiles: ["nginx"]
+    restart: unless-stopped
+    ports:
+      - "80:80" # Interface web de estatísticas
+      - "443:443" # HTTPS (se configurado)
+      - "1935:1935" # Porta RTMP principal
+      - "1936:1936" # Porta RTMP secundária (opcional)
+
+    environment:
+      - TZ=America/Sao_Paulo
+      - NGINX_WORKER_PROCESSES=auto
+      - NGINX_WORKER_CONNECTIONS=1024
+      - NGINX_KEEPALIVE_TIMEOUT=65
+
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+      - nginx_logs:/var/log/nginx
+      - nginx_cache:/var/cache/nginx
+
+    networks:
+      - rtmp-network
+
+    depends_on:
+      rtmp-auth:
+        condition: service_healthy
+
+    # Health check otimizado para Nginx
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/stat", "||", "exit", "1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+    # Limites de recursos para Nginx
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
+        reservations:
+          memory: 128M
+          cpus: "0.25"
+
+# ============================================================================
+# Volumes nomeados
+# ============================================================================
+volumes:
+  # Volume para dados de produção
+  rtmp_data:
+    driver: local
+    labels:
+      - "com.rtmp-auth.volume=data"
+      - "com.rtmp-auth.description=Database and persistent data"
+
+  # Volume para logs de produção (Opcional)
+  rtmp_logs:
+    driver: local
+    labels:
+      - "com.rtmp-auth.volume=logs"
+      - "com.rtmp-auth.description=Application logs"
+
+  # Volume para logs do Nginx (Opcional)
+  nginx_logs:
+    driver: local
+    labels:
+      - "com.rtmp-auth.volume=nginx-logs"
+      - "com.rtmp-auth.description=Nginx access and error logs"
+
+  # Volume para cache do Nginx
+  nginx_cache:
+    driver: local
+    labels:
+      - "com.rtmp-auth.volume=nginx-cache"
+      - "com.rtmp-auth.description=Nginx cache directory"
+
+# ============================================================================
+# Redes personalizadas
+# ============================================================================
+networks:
+  rtmp-network:
+    driver: bridge
+    name: rtmp-auth-network
+    labels:
+      - "com.rtmp-auth.network=main"
+      - "com.rtmp-auth.description=Main application network"
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+# ============================================================================
+# Instruções de Uso
+# ============================================================================
+
+# PRODUÇÃO:
+# docker compose up -d                    # Iniciar todos os serviços
+# docker compose up -d rtmp-auth          # Apenas o servidor de auth
+# docker compose --profile nginx up -d    # Com Nginx RTMP
+
+# DESENVOLVIMENTO:
+# docker compose -f docker-compose.dev.yml up -d
+
+# MONITORAMENTO:
+# docker compose ps                       # Status dos serviços
+# docker compose logs -f rtmp-auth        # Logs em tempo real
+# docker compose logs -f nginx            # Logs do Nginx
+# docker compose exec rtmp-auth sh        # Acessar container
+
+# CLI:
+# docker compose exec rtmp-auth npm run cli -- --help
+# docker compose exec rtmp-auth npm run cli cleanup
+# docker compose exec rtmp-auth npm run cli stats
+
+# BACKUP E RESTORE:
+# docker compose exec rtmp-auth sqlite3 /app/data/prod.db ".backup /app/data/backup.db"
+# docker run --rm -v rtmp_data:/data -v $(pwd)/backup:/backup alpine tar czf /backup/rtmp-backup-$(date +%Y%m%d).tar.gz /data
+
+# ATUALIZAÇÕES:
+# docker compose pull                     # Atualizar imagens
+# docker compose up -d --force-recreate   # Recriar containers
+
+# LIMPEZA:
+# docker compose down -v                  # Parar e remover volumes
+# docker system prune -a                  # Limpar sistema Docker
